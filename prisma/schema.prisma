@@ -1,0 +1,308 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id        String   @id @default(cuid())
+  role      String   // CITIZEN, MUNICIPALITY, CONTRACTOR
+  name      String
+  email     String?  @unique
+  phone     String?  @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  feedbacks CommunityFeedback[]
+}
+
+model Department {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workOrders  WorkOrder[]
+}
+
+model Contractor {
+  id              String   @id @default(cuid())
+  orgName         String
+  contractorId    String   @unique
+  performanceScore Int     @default(100)
+  jobsCompleted   Int      @default(0)
+  durableRepairs  Int      @default(0)
+  repeatFailures  Int      @default(0)
+  avgCompletion   String?
+  avgCostVariance String?
+  evidenceCompliance String?
+  currentStatus   String   @default("GOOD") // GOOD, WATCH, AT RISK, CRITICAL
+  // Outcome Performance
+  expectedAvgDurability Int @default(45)
+  actualAvgDurability   Int @default(0)
+  costPerDurableDay     Float @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  workOrders      WorkOrder[]
+  warranties      CivicWarranty[]
+  outcomes        Outcome[]
+}
+
+model Asset {
+  id               String   @id @default(cuid())
+  assetId          String   @unique // ROAD-W12-0042
+  type             String   // Road, Streetlight, Drainage, etc
+  location         String
+  latitude         Float?
+  longitude        Float?
+  ward             String?
+  issueCategory    String?
+  totalSpend       Float    @default(0)
+  historyCount     Int      @default(0)
+  failureCount     Int      @default(0)
+  avgDurabilityDays Int     @default(0)
+  lastRepairDate   DateTime?
+  status           String   @default("NORMAL") // NORMAL, WATCH, CHRONIC_FAILURE
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  complaints       Complaint[]
+  workOrders       WorkOrder[]
+  warranties       CivicWarranty[]
+  recommendations  RepairRecommendation[]
+  outcomes         Outcome[]
+}
+
+model Complaint {
+  id               String   @id @default(cuid())
+  complaintNumber  String   @unique // CP-2026-004716
+  citizenId        String?
+  issueType        String
+  description      String
+  photoUrl         String?
+  latitude         Float?
+  longitude        Float?
+  address          String?
+  status           String   @default("REPORTED")
+  riskScore        Int?
+  riskLevel        String?
+  riskExplanation  String?
+  
+  assetId          String?
+  asset            Asset?   @relation(fields: [assetId], references: [id])
+  
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  workOrders       WorkOrder[]
+  events           ComplaintEvent[]
+  
+  verification     VerificationResult?
+  warranty         CivicWarranty?
+  feedbacks        CommunityFeedback[]
+  recommendation   RepairRecommendation?
+  outcomes         Outcome[]
+  
+  originalRecurrences RecurrenceCase[] @relation("OriginalRecurrence")
+  newRecurrences      RecurrenceCase[] @relation("NewRecurrence")
+}
+
+model ComplaintEvent {
+  id          String   @id @default(cuid())
+  complaintId String
+  complaint   Complaint @relation(fields: [complaintId], references: [id])
+  status      String
+  note        String?
+  createdAt   DateTime @default(now())
+}
+
+model WorkOrder {
+  id                    String   @id @default(cuid())
+  workOrderNumber       String   @unique // WO-7152
+  complaintId           String
+  complaint             Complaint @relation(fields: [complaintId], references: [id])
+  
+  assetId               String?
+  asset                 Asset?    @relation(fields: [assetId], references: [id])
+  
+  departmentId          String?
+  department            Department? @relation(fields: [departmentId], references: [id])
+  
+  contractorId          String?
+  contractor            Contractor? @relation(fields: [contractorId], references: [id])
+  
+  approvedCost          Float?
+  deadline              DateTime?
+  repairScope           String?
+  plannedIntervention   String?   // Municipality approved intervention
+  recommendedIntervention String? // What CivicProof recommended
+  
+  status                String   @default("CREATED")
+  
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  repairEvidence        RepairEvidence?
+  verification          VerificationResult?
+  warranties            CivicWarranty[]
+  outcomes              Outcome[]
+}
+
+model RepairEvidence {
+  id                          String   @id @default(cuid())
+  workOrderId                 String   @unique
+  workOrder                   WorkOrder @relation(fields: [workOrderId], references: [id])
+  
+  actualCost                  Float
+  repairPhotoUrl              String
+  latitude                    Float?
+  longitude                   Float?
+  completionNote              String?
+  actualInterventionDescription String? // What contractor actually did
+  status                      String   @default("SUBMITTED")
+  
+  submittedAt                 DateTime @default(now())
+  
+  receipts                    RepairReceipt[]
+}
+
+model RepairReceipt {
+  id               String   @id @default(cuid())
+  repairEvidenceId String
+  repairEvidence   RepairEvidence @relation(fields: [repairEvidenceId], references: [id])
+  fileUrl          String
+  createdAt        DateTime @default(now())
+}
+
+model VerificationResult {
+  id                   String   @id @default(cuid())
+  complaintId          String   @unique
+  complaint            Complaint @relation(fields: [complaintId], references: [id])
+  workOrderId          String   @unique
+  workOrder            WorkOrder @relation(fields: [workOrderId], references: [id])
+  
+  municipalityUserId   String?
+  integrityScore       Int
+  visualScore          Int
+  gpsScore             Int
+  timestampScore       Int
+  evidenceScore        Int
+  costScore            Int
+  interventionMatchScore Int    @default(0)
+  interventionMatchNote  String?
+  decision             String   // APPROVE, REQUEST_EVIDENCE, REOPEN
+  reason               String?
+  verifiedAt           DateTime @default(now())
+}
+
+model RepairRecommendation {
+  id                      String   @id @default(cuid())
+  complaintId             String   @unique
+  complaint               Complaint @relation(fields: [complaintId], references: [id])
+  assetId                 String?
+  asset                   Asset?    @relation(fields: [assetId], references: [id])
+  
+  recommendedIntervention String
+  reason                  String
+  confidence              Int      // 0-100
+  supportingSignals       String?  // JSON string of signals
+  historicalPattern       String?
+  
+  // Municipality Decision
+  accepted                Boolean?
+  selectedIntervention    String?
+  decisionReason          String?
+  decisionBy              String?
+  decisionAt              DateTime?
+  
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+}
+
+model Outcome {
+  id                  String   @id @default(cuid())
+  assetId             String?
+  asset               Asset?    @relation(fields: [assetId], references: [id])
+  complaintId         String?
+  complaint           Complaint? @relation(fields: [complaintId], references: [id])
+  workOrderId         String?
+  workOrder           WorkOrder? @relation(fields: [workOrderId], references: [id])
+  contractorId        String?
+  contractor          Contractor? @relation(fields: [contractorId], references: [id])
+  
+  interventionType    String?
+  approvedCost        Float?
+  actualCost          Float?
+  predictedDurability Int?     // expected days
+  actualDurability    Int?     // actual days before recurrence
+  repairVerifiedAt    DateTime?
+  recurrenceAt        DateTime?
+  warrantyFailure     Boolean  @default(false)
+  recurrence          Boolean  @default(false)
+  outcomeStatus       String   @default("PENDING") // PENDING, SUCCESS, FAILURE
+  durabilityStatus    String?  // ABOVE_EXPECTATION, BELOW_EXPECTATION, MET_EXPECTATION
+  
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model CivicWarranty {
+  id              String   @id @default(cuid())
+  complaintId     String   @unique
+  complaint       Complaint @relation(fields: [complaintId], references: [id])
+  workOrderId     String
+  workOrder       WorkOrder @relation(fields: [workOrderId], references: [id])
+  assetId         String?
+  asset           Asset?    @relation(fields: [assetId], references: [id])
+  contractorId    String
+  contractor      Contractor @relation(fields: [contractorId], references: [id])
+  
+  startDate       DateTime
+  endDate         DateTime
+  status          String   // ACTIVE, COMPLETED, FAILED
+  createdAt       DateTime @default(now())
+}
+
+model CommunityFeedback {
+  id           String   @id @default(cuid())
+  complaintId  String
+  complaint    Complaint @relation(fields: [complaintId], references: [id])
+  citizenId    String?
+  citizen      User?     @relation(fields: [citizenId], references: [id])
+  feedbackType String   // POSITIVE, NEGATIVE
+  photoUrl     String?
+  latitude     Float?
+  longitude    Float?
+  description  String?
+  createdAt    DateTime @default(now())
+}
+
+model RecurrenceCase {
+  id                  String   @id @default(cuid())
+  originalComplaintId String
+  originalComplaint   Complaint @relation("OriginalRecurrence", fields: [originalComplaintId], references: [id])
+  newComplaintId      String   @unique
+  newComplaint        Complaint @relation("NewRecurrence", fields: [newComplaintId], references: [id])
+  
+  similarityScore     Float
+  distanceMeters      Float
+  issueMatch          Boolean
+  warrantyActive      Boolean
+  confidence          Float
+  status              String   // CONFIRMED, REJECTED
+  detectedAt          DateTime @default(now())
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  userId      String?
+  roleTarget  String?  // CITIZEN, MUNICIPALITY, CONTRACTOR
+  message     String
+  read        Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
