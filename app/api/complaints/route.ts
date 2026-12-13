@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { getSession } from '@/lib/auth'
 
 // Helper: find nearby asset within ~30 metres using lat/lon
 function distanceMetres(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -12,6 +13,14 @@ function distanceMetres(lat1: number, lon1: number, lat2: number, lon2: number):
 
 export async function GET(request: Request) {
   try {
+    const session = await getSession(request)
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401, headers: { 'Cache-Control': 'no-store' } })
+    }
+    if (!['CITIZEN', 'MUNICIPALITY'].includes(session.role)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: { 'Cache-Control': 'no-store' } })
+    }
+
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     
@@ -34,6 +43,7 @@ export async function GET(request: Request) {
             contractor: true,
             repairEvidence: { include: { receipts: true } },
             verification: true,
+            warranties: true,
           }
         },
         recommendation: true,
@@ -43,7 +53,7 @@ export async function GET(request: Request) {
       orderBy: { createdAt: 'desc' }
     })
     
-    return NextResponse.json(complaints)
+    return NextResponse.json(complaints, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Error fetching complaints:', error)
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 })
@@ -52,8 +62,16 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const session = await getSession(request)
+    if (!session || !['CITIZEN', 'MUNICIPALITY'].includes(session.role)) {
+      return NextResponse.json({ error: 'Authentication required to submit complaints' }, { status: session ? 403 : 401 })
+    }
+
     const data = await request.json()
-    const { issueType, description, photoUrl, latitude, longitude, address, citizenId } = data
+    const { issueType, description, photoUrl, latitude, longitude, address, citizenId, ward: inputWard } = data
+    const effectiveCitizenId = session.role === 'CITIZEN' && session.userId !== 'citizen-demo' ? session.userId : citizenId
+    const wardMatch = typeof address === 'string' ? address.match(/ward\s*[-#:]?\s*(\d+)/i) : null
+    const extractedWard = inputWard || (wardMatch ? `Ward ${wardMatch[1]}` : null)
     
     // Generate a Complaint Number
     const count = await prisma.complaint.count()
@@ -85,6 +103,7 @@ export async function POST(request: Request) {
             assetId: newAssetId,
             type: assetType,
             location: address || 'Unknown',
+            ward: extractedWard,
             latitude,
             longitude,
             issueCategory: issueType,
@@ -104,7 +123,8 @@ export async function POST(request: Request) {
         latitude,
         longitude,
         address,
-        citizenId,
+        ward: extractedWard,
+        citizenId: effectiveCitizenId,
         status: 'REPORTED',
         assetId: matchedAssetId,
       }

@@ -1,22 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { recordAuditLog, requireContractorSession } from '@/lib/auth'
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { session, errorResponse } = await requireContractorSession(request)
+    if (errorResponse) return errorResponse
+
     const { id } = await params
     const body = await request.json()
     const { photoUrl, latitude, longitude, explanation, receipts } = body
 
     const workOrder = await prisma.workOrder.findUnique({
       where: { id },
-      include: { repairEvidence: true }
+      include: { repairEvidence: true, warranties: true }
     })
 
     if (!workOrder) {
       return NextResponse.json({ error: 'Work Order not found' }, { status: 404 })
+    }
+    if (workOrder.contractorId !== session!.contractorId) {
+      return NextResponse.json({ error: 'Forbidden: work order belongs to another contractor' }, { status: 403 })
     }
 
     if (!workOrder.repairEvidence) {
@@ -52,18 +59,49 @@ export async function POST(
       data: { status: 'RESUBMITTED' }
     })
 
-    // 4. Update Complaint Status
+    // 4. Update Complaint Status & timeline
     await prisma.complaint.update({
       where: { id: workOrder.complaintId },
       data: { status: 'SUBMITTED_FOR_AUDIT' }
     })
 
+    await prisma.complaintEvent.create({
+      data: {
+        complaintId: workOrder.complaintId,
+        status: 'SUBMITTED_FOR_AUDIT',
+        note: `Contractor resubmitted additional evidence for ${workOrder.workOrderNumber}${explanation ? `: "${explanation}"` : ''}.`
+      }
+    })
+
+    if (workOrder.warranties?.[0]) {
+      await prisma.civicWarranty.update({
+        where: { id: workOrder.warranties[0].id },
+        data: {
+          reviewStatus: 'PENDING_MUNICIPAL_REVIEW',
+          ...(explanation ? { contractorExplanation: explanation, explanationSubmittedAt: new Date() } : {}),
+        }
+      })
+    }
+
     // 5. Notify Municipality
     await prisma.notification.create({
       data: {
         roleTarget: 'MUNICIPALITY',
+        contractorId: workOrder.contractorId,
+        workOrderId: workOrder.id,
+        warrantyId: workOrder.warranties?.[0]?.id || null,
+        type: 'EVIDENCE_RESUBMITTED',
         message: `Contractor has submitted additional evidence for Work Order ${workOrder.workOrderNumber}.`
       }
+    })
+
+    await recordAuditLog({
+      actorId: session!.userId,
+      actorRole: 'CONTRACTOR',
+      action: 'ADDITIONAL_EVIDENCE_SUBMITTED',
+      entityType: 'WorkOrder',
+      entityId: workOrder.id,
+      details: { workOrderNumber: workOrder.workOrderNumber, hasPhoto: Boolean(photoUrl), receiptCount: receipts?.length || 0 },
     })
 
     return NextResponse.json({ success: true })

@@ -30,6 +30,11 @@ export default function ContractorLogin() {
       contractorId.trim().toUpperCase() === DEMO_CONTRACTOR_ID &&
       password === DEMO_PASSWORD
     ) {
+      await fetch('/api/auth/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'CONTRACTOR', contractorId: contractorId.trim().toUpperCase() }),
+      }).catch(console.error);
       setSuccess(true);
     } else {
       setError(

@@ -1,17 +1,34 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireContractorSession } from '@/lib/auth'
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { session, errorResponse } = await requireContractorSession(request)
+    if (errorResponse) return errorResponse
+
     const p = await params
     const id = p.id
     const data = await request.json()
-    const { actualCost, repairPhotoUrl, latitude, longitude, completionNote, receipts, actualInterventionDescription } = data
+    const {
+      actualCost,
+      materialCost,
+      labourCost,
+      equipmentCost,
+      transportationCost,
+      otherExpenses,
+      repairPhotoUrl,
+      latitude,
+      longitude,
+      completionNote,
+      actualInterventionDescription,
+      receipts,
+    } = data
 
-    // Validate if the work order exists
+    // Validate if the work order exists and belongs to the authenticated contractor
     const workOrder = await prisma.workOrder.findUnique({
       where: { id }
     })
@@ -19,12 +36,23 @@ export async function POST(
     if (!workOrder) {
       return NextResponse.json({ error: 'Work Order not found' }, { status: 404 })
     }
+    if (workOrder.contractorId !== session!.contractorId) {
+      return NextResponse.json({ error: 'Forbidden: work order belongs to another contractor' }, { status: 403 })
+    }
+
+    const optNum = (v: unknown) =>
+      v !== undefined && v !== null && String(v).trim() !== '' && !Number.isNaN(Number(v)) ? Number(v) : null
 
     // Create RepairEvidence
     const repairEvidence = await prisma.repairEvidence.create({
       data: {
         workOrderId: id,
         actualCost: parseFloat(actualCost),
+        materialCost: optNum(materialCost),
+        labourCost: optNum(labourCost),
+        equipmentCost: optNum(equipmentCost),
+        transportationCost: optNum(transportationCost),
+        otherExpenses: optNum(otherExpenses),
         repairPhotoUrl,
         latitude: latitude ? parseFloat(latitude) : null,
         longitude: longitude ? parseFloat(longitude) : null,
@@ -32,17 +60,17 @@ export async function POST(
         actualInterventionDescription: actualInterventionDescription || null,
         status: 'SUBMITTED',
         receipts: {
-          create: receipts.map((url: string) => ({
+          create: (Array.isArray(receipts) ? receipts : []).map((url: string) => ({
             fileUrl: url
           }))
         }
       }
     })
 
-    // Update WorkOrder status
+    // Update WorkOrder status and completion timestamp
     await prisma.workOrder.update({
       where: { id },
-      data: { status: 'SUBMITTED' }
+      data: { status: 'SUBMITTED', completedAt: new Date() }
     })
 
     // Update Complaint status

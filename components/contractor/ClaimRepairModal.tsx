@@ -15,6 +15,12 @@ export default function ClaimRepairModal({ isOpen, onClose, workOrder, onSuccess
   const [loadingText, setLoadingText] = useState('')
   
   const [actualCost, setActualCost] = useState('')
+  const [showBreakdown, setShowBreakdown] = useState(false)
+  const [materialCost, setMaterialCost] = useState('')
+  const [labourCost, setLabourCost] = useState('')
+  const [equipmentCost, setEquipmentCost] = useState('')
+  const [transportationCost, setTransportationCost] = useState('')
+  const [otherExpenses, setOtherExpenses] = useState('')
   const [completionNote, setCompletionNote] = useState('')
   const [actualInterventionDescription, setActualInterventionDescription] = useState('')
   const [location, setLocation] = useState<{lat: number, lng: number} | null>(null)
@@ -105,6 +111,11 @@ export default function ClaimRepairModal({ isOpen, onClose, workOrder, onSuccess
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           actualCost,
+          materialCost: showBreakdown ? materialCost : undefined,
+          labourCost: showBreakdown ? labourCost : undefined,
+          equipmentCost: showBreakdown ? equipmentCost : undefined,
+          transportationCost: showBreakdown ? transportationCost : undefined,
+          otherExpenses: showBreakdown ? otherExpenses : undefined,
           repairPhotoUrl: photoUpload.url,
           latitude: location.lat,
           longitude: location.lng,
@@ -242,6 +253,31 @@ export default function ClaimRepairModal({ isOpen, onClose, workOrder, onSuccess
                       <p style={{ fontSize: '0.7rem', color: 'var(--pink)', marginTop: 4, fontWeight: 600 }}>Cost variance detected. Will be flagged in audit.</p>
                     )}
                   </div>
+                </div>
+                <div style={{ marginTop: 10 }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowBreakdown(!showBreakdown)}
+                    style={{ background: 'none', border: 'none', color: 'var(--cyan)', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                  >
+                    {showBreakdown ? '▾ Hide optional itemized cost breakdown' : '▸ Add optional itemized cost breakdown (Material / Labour / Equipment / Transport)'}
+                  </button>
+                  {showBreakdown && (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginTop: 10, padding: 12, background: 'rgba(13,8,32,0.4)', borderRadius: 10, border: '1px solid rgba(255,255,255,0.06)' }}>
+                      {[
+                        { label: 'Material (₹)', val: materialCost, set: setMaterialCost },
+                        { label: 'Labour (₹)', val: labourCost, set: setLabourCost },
+                        { label: 'Equipment (₹)', val: equipmentCost, set: setEquipmentCost },
+                        { label: 'Transport (₹)', val: transportationCost, set: setTransportationCost },
+                        { label: 'Other (₹)', val: otherExpenses, set: setOtherExpenses },
+                      ].map(f => (
+                        <div key={f.label}>
+                          <label style={{ display: 'block', fontSize: '0.68rem', color: 'var(--text-subtle)', marginBottom: 4 }}>{f.label}</label>
+                          <input type="number" min="0" className="form-input" style={{ padding: '8px 10px', fontSize: '0.8rem' }} value={f.val} onChange={e => f.set(e.target.value)} placeholder="0" />
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 

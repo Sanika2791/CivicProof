@@ -27,6 +27,11 @@ export default function MunicipalityLogin() {
       employeeId.trim().toUpperCase() === DEMO_EMPLOYEE_ID &&
       password === DEMO_PASSWORD
     ) {
+      await fetch('/api/auth/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'MUNICIPALITY', userId: employeeId.trim().toUpperCase() }),
+      }).catch(console.error);
       setSuccess(true);
     } else {
       setError(

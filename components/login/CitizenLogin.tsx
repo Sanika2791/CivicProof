@@ -29,6 +29,7 @@ export default function CitizenLogin() {
   if (otpSent) {
     return (
       <OTPVerification
+        name={name.trim()}
         phone={phone}
         onSuccess={() => {}}
         onChangeNumber={() => {

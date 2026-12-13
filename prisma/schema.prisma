@@ -8,15 +8,27 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  role      String   // CITIZEN, MUNICIPALITY, CONTRACTOR
-  name      String
-  email     String?  @unique
-  phone     String?  @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String   @id @default(cuid())
+  role         String   // CITIZEN, MUNICIPALITY, CONTRACTOR
+  name         String
+  email        String?  @unique
+  phone        String?  @unique
+  employeeId   String?  @unique
+  jurisdiction String?  @default("ALL") // ALL or comma-separated wards
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
   
   feedbacks CommunityFeedback[]
+}
+
+model Ward {
+  id           String   @id @default(cuid())
+  name         String   @unique // e.g., "Ward 12"
+  code         String   @unique // e.g., "W12"
+  zone         String?
+  annualBudget Float?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
 model Department {
@@ -95,6 +107,8 @@ model Complaint {
   
   assetId          String?
   asset            Asset?   @relation(fields: [assetId], references: [id])
+  ward             String?
+  sourceRef        String?
   
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
@@ -110,6 +124,11 @@ model Complaint {
   
   originalRecurrences RecurrenceCase[] @relation("OriginalRecurrence")
   newRecurrences      RecurrenceCase[] @relation("NewRecurrence")
+
+  @@index([createdAt])
+  @@index([status])
+  @@index([issueType])
+  @@index([ward])
 }
 
 model ComplaintEvent {
@@ -137,10 +156,15 @@ model WorkOrder {
   contractor            Contractor? @relation(fields: [contractorId], references: [id])
   
   approvedCost          Float?
+  disbursedAmount       Float?
   deadline              DateTime?
+  startedAt             DateTime?
+  completedAt           DateTime?
   repairScope           String?
   plannedIntervention   String?   // Municipality approved intervention
   recommendedIntervention String? // What CivicProof recommended
+  sourceRef             String?   @unique
+  importBatchId         String?
   
   status                String   @default("CREATED")
   
@@ -151,6 +175,11 @@ model WorkOrder {
   verification          VerificationResult?
   warranties            CivicWarranty[]
   outcomes              Outcome[]
+
+  @@index([createdAt])
+  @@index([status])
+  @@index([contractorId])
+  @@index([assetId])
 }
 
 model RepairEvidence {
@@ -159,6 +188,11 @@ model RepairEvidence {
   workOrder                   WorkOrder @relation(fields: [workOrderId], references: [id])
   
   actualCost                  Float
+  materialCost                Float?
+  labourCost                  Float?
+  equipmentCost               Float?
+  transportationCost          Float?
+  otherExpenses               Float?
   repairPhotoUrl              String
   latitude                    Float?
   longitude                   Float?
@@ -169,6 +203,8 @@ model RepairEvidence {
   submittedAt                 DateTime @default(now())
   
   receipts                    RepairReceipt[]
+
+  @@index([submittedAt])
 }
 
 model RepairReceipt {
@@ -252,20 +288,29 @@ model Outcome {
 }
 
 model CivicWarranty {
-  id              String   @id @default(cuid())
-  complaintId     String   @unique
-  complaint       Complaint @relation(fields: [complaintId], references: [id])
-  workOrderId     String
-  workOrder       WorkOrder @relation(fields: [workOrderId], references: [id])
-  assetId         String?
-  asset           Asset?    @relation(fields: [assetId], references: [id])
-  contractorId    String
-  contractor      Contractor @relation(fields: [contractorId], references: [id])
+  id                     String    @id @default(cuid())
+  complaintId            String    @unique
+  complaint              Complaint @relation(fields: [complaintId], references: [id])
+  workOrderId            String
+  workOrder              WorkOrder @relation(fields: [workOrderId], references: [id])
+  assetId                String?
+  asset                  Asset?    @relation(fields: [assetId], references: [id])
+  contractorId           String
+  contractor             Contractor @relation(fields: [contractorId], references: [id])
   
-  startDate       DateTime
-  endDate         DateTime
-  status          String   // ACTIVE, COMPLETED, FAILED
-  createdAt       DateTime @default(now())
+  startDate              DateTime
+  endDate                DateTime
+  status                 String    // ACTIVE, COMPLETED, FAILED
+  acknowledgedAt         DateTime?
+  acknowledgedBy         String?
+  contractorExplanation  String?
+  explanationSubmittedAt DateTime?
+  reviewStatus           String?   // NONE, PENDING_MUNICIPAL_REVIEW, EVIDENCE_REQUESTED, REVIEW_UPDATED
+  createdAt              DateTime  @default(now())
+
+  @@index([contractorId])
+  @@index([status])
+  @@index([endDate])
 }
 
 model CommunityFeedback {
@@ -299,10 +344,73 @@ model RecurrenceCase {
 }
 
 model Notification {
+  id           String   @id @default(cuid())
+  userId       String?
+  roleTarget   String?  // CITIZEN, MUNICIPALITY, CONTRACTOR
+  contractorId String?
+  workOrderId  String?
+  warrantyId   String?
+  type         String?  // WARRANTY_STARTED, WARRANTY_EXPIRING, POSSIBLE_RECURRENCE, WARRANTY_FAILURE, EVIDENCE_REQUESTED, MUNICIPAL_DECISION
+  message      String
+  read         Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@index([roleTarget])
+  @@index([contractorId])
+}
+
+model MunicipalAuditLog {
   id          String   @id @default(cuid())
-  userId      String?
-  roleTarget  String?  // CITIZEN, MUNICIPALITY, CONTRACTOR
-  message     String
-  read        Boolean  @default(false)
+  actorId     String
+  actorRole   String
+  action      String   // WORK_ORDER_CREATED, VERIFICATION_DECISION, AI_REC_DECISION, CSV_EXPORT, CSV_IMPORT, BUDGET_UPDATED
+  entityType  String   // WorkOrder, VerificationResult, IntelligenceRecommendation, ImportBatch, Ward
+  entityId    String
+  details     String?  // JSON metadata
   createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([action])
+  @@index([entityType])
+}
+
+model IntelligenceRecommendation {
+  id                   String    @id @default(cuid())
+  fingerprint          String    @unique // deterministic dedup key per insight
+  title                String
+  category             String    // BUDGET, REPAIR, PRIORITY, MAINTENANCE, CONTRACTOR, WARD
+  priority             String    // CRITICAL, HIGH, MEDIUM, LOW
+  identifiedProblem    String
+  supportingEvidence   String    // JSON array of { label, recordType, recordId, value }
+  assetId              String?
+  ward                 String?
+  contractorId         String?
+  financialImplication String?
+  suggestedAction      String
+  confidence           Int       // 0-100
+  dataCoverage         String
+  status               String    @default("PENDING") // PENDING, ACCEPTED, MODIFIED, REJECTED
+  modifiedAction       String?
+  decisionReason       String?
+  decisionBy           String?
+  decisionAt           DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([status])
+  @@index([category])
+  @@index([priority])
+}
+
+model ImportBatch {
+  id                    String   @id @default(cuid())
+  fileName              String
+  importedBy            String
+  totalRows             Int
+  importedCount         Int
+  skippedDuplicateCount Int
+  errorCount            Int
+  errorsJson            String?
+  fieldMappingJson      String?
+  createdAt             DateTime @default(now())
 }

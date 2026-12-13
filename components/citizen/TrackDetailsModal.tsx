@@ -183,21 +183,34 @@ export default function TrackDetailsModal({ isOpen, onClose, complaint }: TrackD
                 <div style={{ padding: 16, background: 'rgba(53,208,127,0.05)', border: '1px solid rgba(53,208,127,0.2)', borderRadius: 12, display: 'flex', alignItems: 'center', gap: 16 }}>
                   <div style={{ flex: 1 }}>
                     <h5 style={{ fontWeight: 800, color: 'var(--green)', fontSize: '0.85rem', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={16}/> Municipal Verification</h5>
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Resolution Integrity: <span style={{ color: 'var(--text)', fontWeight: 700 }}>95/100</span></p>
+                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      Resolution Integrity: <span style={{ color: 'var(--text)', fontWeight: 700 }}>{complaint.verification?.integrityScore ?? complaint.workOrders?.[0]?.verification?.integrityScore ?? '—'}/100</span>
+                    </p>
                   </div>
                 </div>
 
-                <div style={{ marginTop: 24, padding: 16, background: 'rgba(138,111,245,0.08)', border: '1px solid rgba(138,111,245,0.3)', borderRadius: 12 }}>
-                  <h4 style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--purple)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>Civic Warranty Active</h4>
-                  <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: 12 }}>This repair is under a 30-day warranty and being monitored for recurrence.</p>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: 'var(--text-subtle)', marginBottom: 6 }}>
-                    <span>Day 1</span>
-                    <span>30 days remaining</span>
-                  </div>
-                  <div style={{ height: 4, background: 'rgba(255,255,255,0.1)', borderRadius: 2 }}>
-                    <div style={{ width: '3%', height: '100%', background: 'linear-gradient(90deg, var(--purple), var(--cyan))', borderRadius: 2 }} />
-                  </div>
-                </div>
+                {(() => {
+                  const war = complaint.warranty
+                  const startMs = war ? new Date(war.startDate).getTime() : Date.now()
+                  const endMs = war ? new Date(war.endDate).getTime() : Date.now() + 30 * 86400000
+                  const totalDays = Math.max(1, Math.round((endMs - startMs) / 86400000))
+                  const elapsed = Math.max(1, Math.min(totalDays, Math.floor((Date.now() - startMs) / 86400000) + 1))
+                  const remaining = Math.max(0, Math.ceil((endMs - Date.now()) / 86400000))
+                  const pct = Math.min(100, Math.max(3, Math.round((elapsed / totalDays) * 100)))
+                  return (
+                    <div style={{ marginTop: 24, padding: 16, background: 'rgba(138,111,245,0.08)', border: '1px solid rgba(138,111,245,0.3)', borderRadius: 12 }}>
+                      <h4 style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--purple)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>Civic Warranty {war?.status || 'Active'}</h4>
+                      <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: 12 }}>This repair is under a {totalDays}-day warranty and being monitored for recurrence.</p>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: 'var(--text-subtle)', marginBottom: 6 }}>
+                        <span>Day {elapsed}</span>
+                        <span>{remaining} days remaining</span>
+                      </div>
+                      <div style={{ height: 4, background: 'rgba(255,255,255,0.1)', borderRadius: 2 }}>
+                        <div style={{ width: `${pct}%`, height: '100%', background: 'linear-gradient(90deg, var(--purple), var(--cyan))', borderRadius: 2 }} />
+                      </div>
+                    </div>
+                  )
+                })()}
               </div>
             )}
 

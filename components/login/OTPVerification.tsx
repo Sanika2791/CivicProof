@@ -3,6 +3,7 @@
 import { useState, useRef, KeyboardEvent, ClipboardEvent } from "react";
 
 interface OTPVerificationProps {
+  name?: string;
   phone: string;
   onSuccess: () => void;
   onChangeNumber: () => void;
@@ -11,6 +12,7 @@ interface OTPVerificationProps {
 const DEMO_OTP = "123456";
 
 export default function OTPVerification({
+  name,
   phone,
   onSuccess,
   onChangeNumber,
@@ -58,6 +60,11 @@ export default function OTPVerification({
     await new Promise((r) => setTimeout(r, 800));
     setLoading(false);
     if (entered === DEMO_OTP) {
+      await fetch('/api/auth/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'CITIZEN', name, phone }),
+      }).catch(console.error);
       setVerified(true);
       setError("");
     } else {
